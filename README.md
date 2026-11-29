@@ -1,42 +1,49 @@
 # TG Session Manager
 
-SessionManager проверяет активные сеансы вашего аккаунта Telegram и завершает те, которые не проходят проверку по белому списку. Работает в фоне на Windows 10 и 11 x64. Права администратора и отдельная установка Python не нужны.
+SessionManager runs in the background on Windows 10 and 11 x64. It checks your Telegram account's active sessions against an allowlist and asks Telegram to end sessions that fail the check. You don't need to install Python separately.
 
-## Что скачать
+## Download and run
 
-- [Скачать SessionManager.bat](https://raw.githubusercontent.com/alter413/TG-session-manager-/main/SessionManager.bat) — установщик. При первом запуске он скачивает ZIP с GitHub, проверяет контрольную сумму, распаковывает архив и открывает программу. Прогресс виден в консоли.
-- [Скачать SessionManager.zip](https://raw.githubusercontent.com/alter413/TG-session-manager-/release/SessionManager.zip) — сама программа, исходный код и встроенный Python. Если скачали ZIP отдельно, распакуйте его в папку и запустите `Run.bat`. Можно также положить ZIP рядом с установщиком и выполнить `SessionManager.bat local` в командной строке.
+Open the project's [GitHub Releases page](https://github.com/alter413/TG-session-manager-/releases) and look under **Assets**.
 
-Если браузер показывает текст BAT, откройте [файл на GitHub](https://github.com/alter413/TG-session-manager-/blob/main/SessionManager.bat) и нажмите **Download raw file**. Сохраните файл с расширением `.bat`.
+- **SessionManager.bat** is the installer. Download it and double-click it. It downloads the project ZIP from GitHub, checks its SHA-256, extracts it, and opens setup. The console shows the download speed and installation progress.
+- **SessionManager.zip** contains the program, Python, dependencies, and source code. To install manually, download and extract the ZIP, then run `Run.bat`. If you have both files, you can also put them in the same folder and run `SessionManager.bat local` from Command Prompt.
 
-## Первый запуск
+Use the BAT and ZIP from the same release. GitHub also lists its own automatically generated source archives. The asset named `SessionManager.zip` is the Windows package.
 
-1. Запустите `SessionManager.bat` двойным щелчком.
-2. Введите свои **API ID** и **API Hash**. Их можно получить в разделе **API development tools** на [my.telegram.org](https://my.telegram.org/).
-3. Введите номер с кодом страны. Пробелы и знак `+` можно оставить или убрать. Затем введите код, который пришлёт Telegram, и пароль двухэтапной аутентификации, если она включена.
-4. Добавьте свои IP-адреса через пробел или запятую. Для устройств укажите номера из списка или точные названия моделей. Несколько устройств разделяйте точкой с запятой.
-5. Оставьте обязательную проверку IP включённой, если хотите проверять и устройство, и адрес. Если её выключить, для сохранения сеанса достаточно совпадения модели устройства.
-6. Если нужны уведомления, создайте бота через [@BotFather](https://t.me/BotFather), введите его токен и нажмите **Start** в чате с ботом из того же аккаунта. Чтобы пропустить этот шаг, нажмите Enter при запросе токена.
-7. Проверьте, что в белый список попали все ваши активные устройства, и подтвердите запуск. Когда появится сообщение о запуске в фоне, консоль можно закрыть.
+## First-time setup
 
-## Важно про белый список
+1. Get your **API ID** and **API hash** from **API development tools** at [my.telegram.org](https://my.telegram.org/).
+2. Enter your phone number with its country code. Spaces and the leading plus sign are optional. Enter the login code Telegram sends and your two-step verification password if you have one.
+3. Enter one or more allowed IPv4 or IPv6 addresses, separated by spaces or commas. For devices, use the numbers from the list or enter exact model names. Separate multiple devices with a semicolon.
+4. Leave IP checking on to require both an allowed IP and an allowed device model. If you turn it off, matching the device model is enough to keep a session.
+5. For notifications, create a bot using [@BotFather](https://t.me/BotFather), enter its token, and send `/start` to the bot from the account you're monitoring. Press Enter at the token prompt to skip notifications.
+6. Review the allowlist and confirm. When the program says monitoring has started in the background, you can close the console.
 
-**Не добавляйте IP общедоступного VPN, прокси или чужой сети.** Если другой человек подключится к тому же VPN-серверу, у него может оказаться такой же внешний IP. Его сеанс тогда пройдёт проверку по адресу. При включённой обязательной проверке IP программа также сверит модель устройства. Для входа в аккаунт всё равно потребуется пройти авторизацию Telegram.
+## Be careful with the allowlist
 
-Белый список применяется и к тем сеансам, которые были открыты до запуска программы. Если ваш IP меняется при переходе с Wi‑Fi на мобильную сеть, Telegram может показать новый адрес, и программа завершит сеанс при следующей проверке.
+**Avoid adding IPs from public VPNs, shared proxies, or networks you don't control.** Someone using the same VPN exit server may get the same public IP and pass the IP check. They still have to authenticate with Telegram, and with IP checking enabled, the session must also match an allowed device model.
 
-Telegram может запретить SessionManager завершать другие сеансы в первые 24 часа после его входа. Программа фиксирует отказ и повторяет попытку. Пока действует ограничение, завершайте подозрительные сеансы вручную с ранее подключённого устройства в разделе **Настройки → Устройства**. При нормальной связи фоновая проверка выполняется примерно раз в 5 секунд и по событию новой авторизации, если Telegram его прислал.
+The allowlist applies to existing sessions as well as new ones. If your phone switches from Wi-Fi to mobile data and gets a new IP, strict mode may end that session.
 
-## Управление
+Telegram can block a newly signed-in client from ending other sessions for 24 hours. SessionManager logs the restriction and retries. You can end suspicious sessions yourself under **Settings → Devices** on an already signed-in device. In normal conditions SessionManager checks about every five seconds and when Telegram sends a new authorization event.
 
-Команды выполняются в командной строке из папки с BAT.
+## Commands and logs
 
-| Команда | Что делает |
+Run these commands from the folder containing the BAT.
+
+| Command | What it does |
 | --- | --- |
-| `SessionManager.bat start` | Запускает мониторинг. |
-| `SessionManager.bat stop` | Останавливает фоновый процесс. |
-| `SessionManager.bat setup` | Открывает настройки. Перед этим остановите мониторинг. |
+| `SessionManager.bat start` | Starts background monitoring. |
+| `SessionManager.bat stop` | Stops background monitoring. |
+| `SessionManager.bat setup` | Opens setup after monitoring has stopped. |
 
-Если вы распаковали ZIP вручную, в этих командах используйте `Run.bat`. После выхода из Windows или перезагрузки запустите программу снова.
+If you extracted the ZIP manually, use `Run.bat` with the same commands. Start the program again after signing out of Windows or rebooting.
 
-Журнал лежит в `%LOCALAPPDATA%\SessionManager\manager.log`. Если подключён бот, он сообщит об успешном завершении сеанса или ограничении со стороны Telegram и передаст доступные данные о времени, устройстве, приложении или браузере, IP и регионе. Ключ сеанса, API Hash и токен бота хранятся локально и зашифрованы средствами Windows для текущего пользователя. Код входа и пароль 2FA не сохраняются.
+The log is at `%LOCALAPPDATA%\SessionManager\manager.log`. Bot notifications include the outcome, time, IP, device, client or browser, and any region information Telegram supplies. The session key, API hash, and bot token are stored locally with Windows DPAPI encryption. The login code and two-step verification password are used during sign-in and are not stored.
+
+## Source code and packaging
+
+The Windows ZIP includes `manager.py` and `Run.bat` at its root. The editable PowerShell installer, BAT wrapper, and build script are in `source/`. Bundled runtimes, packages, and their licenses are in `runtime/` and `vendor/`.
+
+From the extracted folder, run `runtime\python.exe source\build_release.py ..\SessionManager-release` to build a fresh matching BAT and ZIP. Upload both as assets on the same GitHub Release. The installer uses the latest published release, so make sure the release is published and marked as latest.

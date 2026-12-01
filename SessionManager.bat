@@ -8,8 +8,8 @@ if not defined SM_MODE pause
 exit /b %SM_RESULT%
 ### POWERSHELL PAYLOAD ###
 $ErrorActionPreference = 'Stop'
-$expected = '8b895e417d0f456fe6171a5d41da9ff72e57f4dcffbafef4d07679db28712065'
-$url = 'https://raw.githubusercontent.com/alter413/TG-session-manager-/release/SessionManager.zip'
+$expected = '3a0d7c4494dc997af7e35884ead9f89ac29027be80d4e1f022a55788a4da06e3'
+$url = 'https://raw.githubusercontent.com/alter413/TG-session-manager-/2383a6027c09dc273d8ff61ae0719dd5d4b223d3/SessionManager.zip'
 $root = Join-Path $env:LOCALAPPDATA 'SessionManager'
 $install = Join-Path $root ('app-' + $expected.Substring(0,16))
 $python = Join-Path $install 'runtime\python.exe'
@@ -19,9 +19,26 @@ $clock = [Diagnostics.Stopwatch]::StartNew()
 $script:lastPaint = -1000
 $script:samples = New-Object 'System.Collections.Generic.Queue[double]'
 $script:finished = @()
-$interactive = -not [Console]::IsOutputRedirected
+$script:lookup = $null
+$script:location = $null
+$script:locationAt = 0.0
+$script:locationLabel = 'Estimating IP location'
+$interactive = -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected
+$screenTop = 0
 
-function Draw($stage, [double]$fraction, $detail, [double]$rate = -1, [switch]$Force) {
+function Draw($stage, [double]$fraction, $detail, [switch]$Force) {
+    if ($script:lookup -and $script:lookup.IsCompleted) {
+        try {
+            $geo = $script:lookup.GetAwaiter().GetResult() | ConvertFrom-Json
+            if ($geo.success -and $null -ne $geo.latitude -and $null -ne $geo.longitude -and
+                [Math]::Abs($geo.latitude) -le 90 -and [Math]::Abs($geo.longitude) -le 180) {
+                $script:location = $geo
+                $script:locationAt = $clock.Elapsed.TotalSeconds
+                $script:locationLabel = 'o  Approx. IP location'
+            } else { $script:locationLabel = 'IP location unavailable' }
+        } catch { $script:locationLabel = 'IP location unavailable' }
+        $script:lookup = $null
+    }
     if (-not $Force -and ($clock.ElapsedMilliseconds - $script:lastPaint) -lt 95) { return }
     $script:lastPaint = $clock.ElapsedMilliseconds
     if (-not $interactive) {
@@ -29,36 +46,53 @@ function Draw($stage, [double]$fraction, $detail, [double]$rate = -1, [switch]$F
         return
     }
     try {
-        if ([Console]::WindowWidth -lt 74 -or [Console]::WindowHeight -lt 17) {
+        if ([Console]::WindowWidth -lt 62 -or [Console]::WindowHeight -lt 16 -or
+            [Console]::WindowTop -ne $screenTop) {
             if ($Force) { Write-Host "$stage $detail" }
             return
         }
-        if ($rate -ge 0) {
-            $script:samples.Enqueue($rate)
-            if ($script:samples.Count -gt 24) { [void]$script:samples.Dequeue() }
-        }
-        $peak = [Math]::Max(1, ($script:samples | Measure-Object -Maximum).Maximum)
+        $peak = [Math]::Max(1.0, ($script:samples | Measure-Object -Maximum).Maximum)
         $graph = -join @($script:samples | ForEach-Object {
             '._-=+*#@'[[int][Math]::Floor(7 * $_ / $peak)]
         })
-        $filled = [int][Math]::Floor(25 * [Math]::Max(0,[Math]::Min(1,$fraction)))
-        $bar = ('#' * $filled) + ('.' * (25 - $filled))
+        if ($fraction -lt 0) {
+            $start = [int][Math]::Floor($clock.Elapsed.TotalSeconds * 14) % 21
+            $progress = '[{0}{1}{2}]' -f ('.' * $start), '#####', ('.' * (20 - $start))
+        } else {
+            $fraction = [Math]::Max(0.0, [Math]::Min(1.0, $fraction))
+            $percent = [Math]::Floor(100 * $fraction)
+            $filled = [int][Math]::Floor(25 * $fraction)
+            $progress = '[{0}{1}] {2,3}%' -f ('#' * $filled), ('.' * (25 - $filled)), $percent
+        }
         $right = @(
-            'SESSION MANAGER  /  WINDOWS'
+            '  __/>    SESSION MANAGER'
             ''
             $stage
-            ('[{0}] {1,3}%' -f $bar, ([int](100*$fraction)))
+            $progress
             $detail
-            ''
-            ('Network  |{0,-24}|' -f $graph)
-            ('Elapsed   {0:00.0}s' -f $clock.Elapsed.TotalSeconds)
+            ('Network |{0,-24}|' -f $graph)
+            ('Elapsed  {0:00.0}s' -f $clock.Elapsed.TotalSeconds)
+            $script:locationLabel
             ''
         ) + $script:finished
-        $angle = $clock.Elapsed.TotalSeconds * 2
-        [Console]::SetCursorPosition(0,0)
+        $angle = $clock.Elapsed.TotalSeconds * 1.15
+        $markerCol = $markerRow = -1
+        if ($script:location) {
+            $latitude = $script:location.latitude * [Math]::PI / 180
+            $angle = $script:location.longitude * [Math]::PI / 180 +
+                ($clock.Elapsed.TotalSeconds - $script:locationAt) * 1.15
+            $longitude = $script:location.longitude * [Math]::PI / 180 - $angle
+            if ([Math]::Cos($longitude) -ge 0) {
+                $markerCol = [int](12 + 11 * [Math]::Cos($latitude) * [Math]::Sin($longitude))
+                $markerRow = [int](6 - 6 * [Math]::Sin($latitude))
+            }
+        }
+        $lineWidth = [Math]::Min(54, [Console]::WindowWidth - 29)
         for ($row = 0; $row -le 12; $row++) {
+            [Console]::SetCursorPosition(0, $screenTop + $row)
             $y = ($row - 6) / 6.0
             $planet = -join $(for ($col = 0; $col -le 24; $col++) {
+                if ($row -eq $markerRow -and $col -eq $markerCol) { 'o'; continue }
                 $x = ($col - 12) / 12.0
                 $disc = 1 - $x*$x - $y*$y
                 if ($disc -lt 0) { ' '; continue }
@@ -70,12 +104,23 @@ function Draw($stage, [double]$fraction, $detail, [double]$rate = -1, [switch]$F
                 '.,:;+*#@'[$shade]
             })
             $label = if ($row -lt $right.Count) { [string]$right[$row] } else { '' }
-            [Console]::ForegroundColor = 'Cyan'
-            [Console]::Write($planet + '   ')
-            [Console]::ForegroundColor = if ($row -ge 9) { 'Green' } else { 'White' }
-            [Console]::WriteLine($label.PadRight(45))
+            [Console]::ForegroundColor = 'White'
+            [Console]::BackgroundColor = 'Black'
+            if ($row -eq $markerRow -and $markerCol -ge 0) {
+                [Console]::Write($planet.Substring(0, $markerCol))
+                [Console]::ForegroundColor = 'Black'
+                [Console]::BackgroundColor = 'White'
+                [Console]::Write('o')
+                [Console]::ForegroundColor = 'White'
+                [Console]::BackgroundColor = 'Black'
+                [Console]::Write($planet.Substring($markerCol + 1) + '   ')
+            } else { [Console]::Write($planet + '   ') }
+            [Console]::ResetColor()
+            [Console]::ForegroundColor = if ($row -eq 0) { 'Cyan' } elseif ($row -ge 9) { 'Green' } else { 'White' }
+            [Console]::Write($label.PadRight($lineWidth).Substring(0,$lineWidth))
         }
         [Console]::ResetColor()
+        [Console]::SetCursorPosition(0, $screenTop + 14)
     } catch [System.IO.IOException] {
         if ($Force) { Write-Host "$stage $detail" }
     } catch [System.ArgumentOutOfRangeException] {
@@ -98,43 +143,46 @@ function Download($path) {
     try {
         $request = $http.GetAsync($url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token)
         while (-not $request.IsCompleted) {
-            Draw 'Connecting to GitHub' 0 'Waiting for response'
+            Draw 'Connecting to GitHub' -1 'Waiting for response'
             Start-Sleep -Milliseconds 65
         }
         $response = $request.GetAwaiter().GetResult()
         [void]$response.EnsureSuccessStatusCode()
         $total = $response.Content.Headers.ContentLength
+        if ($total -gt 32MB) { throw 'Unexpected archive size.' }
         $source = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-        $target = [IO.File]::Create($path)
-        $buffer = New-Object byte[] 65536
-        $bytes = 0L
+        $target = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write,
+                                      [IO.FileShare]::Read, 65536, $true)
         $previous = 0L
         $sampleTime = $clock.Elapsed.TotalSeconds
         $speed = 0.0
-        $progress = 0.0
-        $status = "Waiting for archive data"
-        do {
-            $read = $source.ReadAsync($buffer,0,$buffer.Length,$cancel.Token)
-            while (-not $read.IsCompleted) {
-                Draw 'Downloading project' $progress $status $speed
-                Start-Sleep -Milliseconds 35
-            }
-            $count = $read.GetAwaiter().GetResult()
-            $target.Write($buffer,0,$count)
-            $bytes += $count
+        $copy = $source.CopyToAsync($target, 65536, $cancel.Token)
+        while (-not $copy.IsCompleted) {
+            if ($cancel.IsCancellationRequested) { throw 'Timed out downloading the archive.' }
+            $bytes = [IO.FileInfo]::new($path).Length
             if ($bytes -gt 32MB) { throw 'Unexpected archive size.' }
-            $progress = if ($total -gt 0) { $bytes / $total } else { 0.0 }
+            $progress = if ($total -gt 0) { $bytes / $total } else { -1.0 }
             $elapsed = $clock.Elapsed.TotalSeconds - $sampleTime
             if ($elapsed -ge 0.15) {
                 $speed = ($bytes - $previous) / $elapsed / 1MB
+                $script:samples.Enqueue($speed)
+                if ($script:samples.Count -gt 24) { [void]$script:samples.Dequeue() }
                 $previous = $bytes
                 $sampleTime = $clock.Elapsed.TotalSeconds
             }
-            $status = '{0:0.0} MiB  /  {1:0.00} MiB/s' -f ($bytes / 1MB), $speed
-            Draw 'Downloading project' $progress $status $speed
-        } while ($count -gt 0)
+            $status = if ($total -gt 0) {
+                '{0:0.0}/{1:0.0} MiB | {2:0.00} MiB/s' -f ($bytes / 1MB), ($total / 1MB), $speed
+            } else { '{0:0.0} MiB | {1:0.00} MiB/s' -f ($bytes / 1MB), $speed }
+            Draw 'Downloading project' $progress $status
+            Start-Sleep -Milliseconds 65
+        }
+        $copy.GetAwaiter().GetResult()
+        $target.Flush()
+        $bytes = $target.Length
+        if ($bytes -gt 32MB) { throw 'Unexpected archive size.' }
         if ($total -gt 0 -and $total -ne $bytes) { throw 'GitHub download was incomplete.' }
         Complete 'Archive downloaded'
+        Draw 'Download complete' 1 ('{0:0.0} MiB received' -f ($bytes / 1MB)) -Force
     } finally {
         if ($target) { $target.Dispose() }
         if ($source) { $source.Dispose() }
@@ -147,6 +195,7 @@ function Download($path) {
 $exitCode = 1
 $stageDir = $null
 $mutex = $null
+$geoClient = $null
 $locked = $false
 try {
     if (-not $mode) { $mode = 'start' }
@@ -154,7 +203,7 @@ try {
     if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') {
         throw 'This package requires Windows x64 (AMD64).'
     }
-    if ($interactive) { Clear-Host }
+    if ($interactive) { Clear-Host; $screenTop = [Console]::WindowTop }
     [void](New-Item -ItemType Directory -Force -Path $root)
     $mutex = New-Object Threading.Mutex($false, 'Local\SessionManagerInstaller')
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
@@ -162,6 +211,13 @@ try {
     if (-not ((Test-Path -LiteralPath $python -PathType Leaf) -and
               (Test-Path -LiteralPath $manager -PathType Leaf))) {
         if ($mode -eq 'stop') { throw 'Run the installer before using stop.' }
+        if ($interactive -and $env:SM_NO_GEO -ne '1') {
+            Add-Type -AssemblyName System.Net.Http
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $geoClient = New-Object Net.Http.HttpClient
+            $geoClient.Timeout = [TimeSpan]::FromSeconds(3)
+            $script:lookup = $geoClient.GetStringAsync('https://ipwho.is/?fields=success,latitude,longitude')
+        } else { $script:locationLabel = 'IP location off' }
         $stageDir = Join-Path $root ('install-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $stageDir)
         $archive = Join-Path $stageDir 'project.zip'
@@ -170,10 +226,10 @@ try {
             if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'Place SessionManager.zip beside this BAT file.' }
             Complete 'Local archive opened'
         } else {
-            Draw 'Connecting to GitHub' 0 'Preparing download' -Force
+            Draw 'Connecting to GitHub' -1 'Preparing download' -Force
             Download $archive
         }
-        Draw 'Verifying archive' 0.5 'SHA-256' -Force
+        Draw 'Verifying archive' -1 'SHA-256' -Force
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
             throw 'Archive SHA-256 does not match this installer.'
         }
@@ -189,17 +245,31 @@ try {
                 if (-not $destination.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) {
                     throw 'Invalid path inside archive.'
                 }
-                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
-                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$destination)
+                if ($entry.Name) {
+                    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$destination)
+                } else { [void][IO.Directory]::CreateDirectory($destination) }
                 $index++
                 Draw 'Extracting project' ($index / $zip.Entries.Count) "$index of $($zip.Entries.Count) files"
             }
         } finally { $zip.Dispose() }
         if (Test-Path -LiteralPath $install) { throw "Incomplete installation directory exists: $install" }
+        if (Test-Path -LiteralPath (Join-Path $root 'manager.lock')) {
+            Draw 'Updating SessionManager' -1 'Stopping the previous monitor' -Force
+            & (Join-Path $unpacked 'runtime\python.exe') -B (Join-Path $unpacked 'manager.py') stop
+            if ($LASTEXITCODE -ne 0) { throw 'The previous monitor did not stop. Run stop and try again.' }
+        }
         [IO.Directory]::Move($unpacked,$install)
         Complete 'Project extracted'
     } else {
         Complete 'Installed files located'
+        $script:locationLabel = ''
+    }
+    if ($script:lookup) {
+        while ($script:lookup -and -not $script:lookup.IsCompleted) {
+            Draw 'Finishing installation' 1 'Estimating IP location'
+            Start-Sleep -Milliseconds 65
+        }
     }
     Draw 'Installer complete' 1 'Opening SessionManager' -Force
     $mutex.ReleaseMutex()
@@ -213,8 +283,13 @@ try {
     [Console]::Error.WriteLine('Project archive: ' + $url)
 } finally {
     if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
-        Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+        $resolvedStage = (Resolve-Path -LiteralPath $stageDir).ProviderPath
+        if ([IO.Path]::GetDirectoryName($resolvedStage) -eq [IO.Path]::GetFullPath($root) -and
+            [IO.Path]::GetFileName($resolvedStage) -match '^install-[0-9a-f]{32}$') {
+            Remove-Item -LiteralPath $resolvedStage -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
+    if ($geoClient) { $geoClient.Dispose() }
     if ($locked) { $mutex.ReleaseMutex() }
     if ($mutex) { $mutex.Dispose() }
 }

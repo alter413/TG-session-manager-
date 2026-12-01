@@ -1,5 +1,3 @@
-[Русский](README.ru.md)
-
 # Telegram SessionManager
 
 SessionManager monitors sign-ins to your Telegram account on Windows 10 and 11 x64. If a new session fails the allowlist check, it asks Telegram to end that session. You can receive alerts through your own Telegram bot. It runs without admin rights or a separate Python installation.
